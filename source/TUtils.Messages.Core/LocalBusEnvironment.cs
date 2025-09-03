@@ -84,7 +84,7 @@ namespace TUtils.Messages.Core
 	/// mainBusStop.Post(new WorkMessage(workerBusStop.BusStopAddress, "data"));
 	/// 
 	/// // Request-response communication
-	/// var response = await mainBusStop.Send&lt;RequestMsg, ResponseMsg&gt;(request);
+	/// var response = await mainBusStop.Send(request);
 	/// </code>
 	/// 
 	/// Important Notes:
