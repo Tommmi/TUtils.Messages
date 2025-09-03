@@ -49,7 +49,7 @@ namespace TUtils.Messages.Core.Test
 		[TestMethod]
 		public async Task TestCryptoQueue2()
 		{
-			var env = new ClientStandardEnvironment(
+			using var env = new ClientStandardEnvironment(
 				clientUri: "gerlach-it.de/client1",
 				additionalConfiguration: null,
 				diconnectedRetryIntervallTimeMs: 1000,

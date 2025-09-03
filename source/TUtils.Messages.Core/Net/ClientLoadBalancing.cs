@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -16,41 +16,107 @@ using TUtils.Messages.Common.Net;
 namespace TUtils.Messages.Core.Net
 {
 	/// <summary>
-	/// implementation of IClientLoadBalancing.
-	/// If several clients compete for server, IClientLoadBalancing allows to 
-	/// slowdown requests from clients which are making many requests per minute.
-	/// This also helps to protect against DDOS attacks, which are so sneaky, that 
-	/// firewalls can't identify them as attacks, because they act like absolute normal
-	/// users. 
+	/// Advanced load balancing and DDoS protection system for message servers that manages
+	/// client request rates and prevents server overload through intelligent prioritization
+	/// and throttling mechanisms.
+	/// 
+	/// This sophisticated implementation provides multi-layered protection against server overload
+	/// by tracking client request patterns, implementing fair resource allocation, and gracefully
+	/// handling peak load situations through request queuing and selective dropping.
+	/// 
+	/// Core Functionality:
+	/// - Tracks request rates per client IP address over time
+	/// - Implements fair queuing with priority based on historical request patterns
+	/// - Provides protection against sophisticated DDoS attacks that mimic normal user behavior
+	/// - Uses two-stage queuing system for optimal performance under load
+	/// - Automatically drops excessive requests from high-frequency clients
+	/// 
+	/// Anti-DDoS Protection:
+	/// The system protects against subtle DDoS attacks that traditional firewalls cannot detect:
+	/// - Monitors requests per minute per IP address
+	/// - Prioritizes clients with lower historical request rates
+	/// - Identifies and throttles clients making excessive requests
+	/// - Maintains server responsiveness for legitimate users during attacks
+	/// 
+	/// Two-Level Queuing Architecture:
+	/// The implementation uses a sophisticated two-stage queuing system for optimal performance:
+	/// 
+	/// Level 1 (Fast Lane - Normal Priority Thread):
+	/// - MayReceiveRequest() quickly adds requests to step-1 queue
+	/// - TaskPump1 moves requests from step-1 to step-2 queue
+	/// - Minimal blocking ensures responsive API for incoming requests
+	/// 
+	/// Level 2 (Processing Lane - Low Priority Thread):  
+	/// - TaskPump2 processes requests from step-2 queue
+	/// - Low priority ensures server resources remain available for actual work
+	/// - Implements queue shrinking when system is overloaded
+	/// 
+	/// Request Prioritization Algorithm:
+	/// Requests are ordered by client request rate, with lower rates getting higher priority:
+	/// - New clients (no history): Highest priority (rate = 0)
+	/// - Occasional clients: High priority (low rate)
+	/// - Frequent clients: Lower priority (higher rate)
+	/// - Abusive clients: Lowest priority, requests may be dropped
+	/// 
+	/// Performance Characteristics:
+	/// - Non-blocking MayReceiveRequest() returns immediately with Task&lt;bool&gt;
+	/// - Background threads handle all heavy processing
+	/// - Queue size limits prevent memory exhaustion
+	/// - Priority-based processing ensures fairness
+	/// 
+	/// Thread Safety Design:
+	/// The implementation uses careful lock ordering to prevent deadlocks:
+	/// - _sync1: Protects level-1 queue (short-held locks)
+	/// - _sync2: Protects level-2 queue (potentially long-held locks)
+	/// - Lock ordering: Always acquire _sync2 before _sync1 to prevent deadlock
+	/// - Never hold _sync1 while waiting for _sync2
+	/// 
+	/// Usage in Server Architecture:
+	/// - Integrated into ServerStandardEnvironment for incoming request management
+	/// - Used by NetServer to throttle client connections
+	/// - Provides foundation for scalable multi-client message servers
+	/// 
+	/// Configuration Guidelines:
+	/// - maxCountOfWaitingTasks: Balance between fairness and memory usage
+	/// - Consider server CPU capacity when setting queue limits
+	/// - Monitor request rates to tune throttling parameters
+	/// 
+	/// Example Integration:
+	/// <code>
+	/// var loadBalancer = new ClientLoadBalancing(
+	///     cancellationToken,
+	///     uniqueTimeStampCreator,
+	///     systemTimeProvider,
+	///     maxCountOfWaitingTasks: 100);
+	/// 
+	/// // In server request handler
+	/// bool mayProceed = await loadBalancer.MayReceiveRequest(clientIpAddress);
+	/// if (mayProceed)
+	/// {
+	///     // Process client request
+	///     ProcessClientRequest();
+	/// }
+	/// else
+	/// {
+	///     // Request throttled due to overload
+	///     return ThrottledResponse();
+	/// }
+	/// </code>
 	/// </summary>
 	/// <remarks>
-	/// Normally ClientLoadBalancing doesn't slowdown the call of IClientLoadBalancing.MayReceiveRequest.
-	/// But if the CPU-performance of the server is so low, that a lower priorized thread
-	/// can't work fast enough to pump messages, than requests will be queued. 
-	/// The request queue inside ClientLoadBalancing orders requests by priority of it's client ip's 
-	/// request rate. So requests from IPs, which have made a normal count of requests in the last minute will
-	/// pass requests from other IPs. If the queue is bigger than a configurable amount of value
-	/// then it will be shorten and requests from frequently requesting clients will be discarded.
+	/// The two-level queuing system is essential for maintaining server responsiveness:
 	/// 
-	/// How it works:
-	/// IClientLoadBalancing.MayReceiveRequest creates a TaskCompletionSource object (TCS) for the incoming request
-	/// and puts it into a queue storage (called step 1 level) .
-	/// A normal priorized thread (TaskPump1) pumps these TCSs into second queue storage (called step 2 level).
-	/// A lower priorized thread (TaskPum2) dequeues the TCSs of the step 2 level queue and completes them, so that 
-	/// the associated await statements of MayReceiveRequest() complete, too.
-	/// If there are too much TSCs in a queue, the lower priorized items will be removed and the associated TSCs will 
-	/// be completed with result value false.
+	/// Without this design, low-priority TaskPump2 could block high-priority request processing
+	/// when it holds locks for extended periods. The dual-queue approach ensures that:
+	/// - MayReceiveRequest() always returns quickly (level-1 only)
+	/// - Heavy processing happens in background (level-2)
+	/// - Server remains responsive even under extreme load
 	/// 
-	/// Why that complicate two-level queueing ?
-	/// There must be a lower-priorized thread to detect overloading of server.
-	/// The lower priorized thread TaskPump2 locks an object (_sync2) for reading the level-2 queue.
-	/// So all threads which are waiting for inserting an item into the level-2 queue could be blocked for a long time.
-	/// IClientLoadBalancing.MayReceiveRequest must not block the calling thread for a long time !
-	/// It's just an async method which should return at once. 
-	/// So that's the part of TaskPump1: Since it's a normal-priorized thread, it's reading from level-1 queue
-	/// doesn't block any other thread when inserting items into level-1 queue.
-	/// On the other hand TaskPump1 stops running for a long time, when it is inserting items into level-2 queue. But that's ok,
-	/// because no one else needs the thread of TaskPump1. Of course TaskPump1 may not locking _sync1, when it is about to lock _sync2.
+	/// Lock Ordering Rules:
+	/// - NEVER acquire _sync1 while holding _sync2 (deadlock risk)
+	/// - ALWAYS acquire _sync2 before _sync1 when both are needed
+	/// - Keep _sync1 locks as short as possible
+	/// - _sync2 may be held longer due to low thread priority
 	/// </remarks>
 	public class ClientLoadBalancing : IClientLoadBalancing, IDisposable
 	{

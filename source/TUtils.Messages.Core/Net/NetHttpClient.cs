@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -10,6 +10,86 @@ using TUtils.Messages.Common.Net;
 
 namespace TUtils.Messages.Core.Net
 {
+	/// <summary>
+	/// HTTP-based implementation of INetClient that provides reliable network communication
+	/// for the TUtils.Messages distributed messaging framework.
+	/// 
+	/// This class implements the core network transport layer for client-to-server communication
+	/// in distributed messaging scenarios, using HTTP as the underlying protocol with support
+	/// for both textual and binary message payloads.
+	/// 
+	/// Key Features:
+	/// - HTTP-based message transport using standard POST/GET operations
+	/// - Support for both string and binary (byte array) message content
+	/// - Automatic HTTP header management for client identification
+	/// - Configurable HttpClient with support for custom configurations
+	/// - Robust error handling with detailed failure code classification
+	/// - Built-in cancellation support for long-running operations
+	/// 
+	/// HTTP Protocol Details:
+	/// - Enqueue operations: HTTP POST to "/enqueue" endpoint
+	/// - Dequeue operations: HTTP GET to "/dequeue" endpoint  
+	/// - Client identification via custom HTTP header "netNodeAddress"
+	/// - Content-Type handling: "application/json" and "application/octet-stream"
+	/// - Keep-alive connections for improved performance
+	/// 
+	/// Error Classification:
+	/// The client provides intelligent error classification for different HTTP status codes:
+	/// - Success: HTTP 200 OK
+	/// - Security: HTTP 203 (Non-Authoritative), 407 (Proxy Auth Required)
+	/// - Timeout: HTTP 408 (Request Timeout), 504 (Gateway Timeout)  
+	/// - Unavailable: HTTP 502 (Bad Gateway)
+	/// - Access Rejected: All other 4xx/5xx status codes
+	/// - Exception: Network errors, DNS failures, connection issues
+	/// 
+	/// Message Content Handling:
+	/// - Automatic Content-Type detection and appropriate serialization
+	/// - Binary data sent as "application/octet-stream"
+	/// - Text data sent as default content type with JSON preference
+	/// - Response content type determines deserialization strategy
+	/// 
+	/// Network Resilience:
+	/// - Proper HttpClient lifecycle management with disposal
+	/// - Cancellation token support for graceful shutdown
+	/// - Exception handling with logging for network diagnostics
+	/// - Connection reuse through keep-alive headers
+	/// 
+	/// Usage in Architecture:
+	/// - Created by NetClientFactory for specific server endpoints
+	/// - Used by NetClientQueue to provide HTTP transport for message queues
+	/// - Enables ClientStandardEnvironment to connect to ServerStandardEnvironment instances
+	/// - Supports multiple concurrent clients connecting to the same server
+	/// 
+	/// Performance Optimizations:
+	/// - Reuses HttpClient connections through keep-alive
+	/// - Supports custom HttpClient configuration for timeouts, proxies, etc.
+	/// - Minimizes overhead through efficient content type handling
+	/// 
+	/// Example Usage:
+	/// <code>
+	/// var client = new NetHttpClient(
+	///     new Uri("http://messageserver:8080"),
+	///     clientNodeAddress,
+	///     httpClient => httpClient.Timeout = TimeSpan.FromMinutes(5),
+	///     cancellationToken);
+	/// 
+	/// // Send binary data
+	/// var result = await client.Enqueue(messageBytes);
+	/// if (result == NetActionResultEnum.Succeeded)
+	/// {
+	///     // Receive response
+	///     var response = await client.Dequeue();
+	///     if (response.Result == NetActionResultEnum.Succeeded)
+	///         ProcessMessage(response.MessageContent);
+	/// }
+	/// </code>
+	/// 
+	/// Important Notes:
+	/// - Always dispose to clean up HttpClient resources
+	/// - Configure appropriate timeouts based on server long-polling settings
+	/// - Handle network failures appropriately based on NetActionResultEnum
+	/// - Ensure server endpoints match the expected "/enqueue" and "/dequeue" paths
+	/// </summary>
 	public class NetHttpClient : INetClient
 	{
 		public const string NetNodeAddressHttpHeaderValueName = "netNodeAddress";

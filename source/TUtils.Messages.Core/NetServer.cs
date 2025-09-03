@@ -82,13 +82,13 @@ namespace TUtils.Messages.Core
 
 		#region Member
 
-		private Tuple<INetNodeAddress,IQueue, IQueue, Bus2QueueAdapter> EnsureQueue(INetNodeAddress source)
+		private (INetNodeAddress source,IQueue toBus, IQueue toSource, Bus2QueueAdapter bus2QueueAdapter) EnsureQueue(INetNodeAddress source)
 		{
 			lock (_sync)
 			{
 				var queueInfo = _queues.FindByItem1(source).FirstOrDefault();
 				if (queueInfo != null)
-					return queueInfo;
+					return Tuple2QueueInfo(queueInfo);
 			}
 
 
@@ -117,8 +117,13 @@ namespace TUtils.Messages.Core
 							_bridgeProtocol));
 					_queues.Insert(queueInfo);
 				}
-				return queueInfo;
+				return Tuple2QueueInfo(queueInfo);
 			}
+		}
+
+		private static (INetNodeAddress source, IQueue toBus, IQueue toSource, Bus2QueueAdapter bus2QueueAdapter) Tuple2QueueInfo(Tuple<INetNodeAddress, IQueue, IQueue, Bus2QueueAdapter> queueInfo)
+		{
+			return (source: queueInfo.Item1, toBus: queueInfo.Item2, toSource: queueInfo.Item3, bus2QueueAdapter: queueInfo.Item4);
 		}
 
 		#endregion
@@ -162,7 +167,7 @@ namespace TUtils.Messages.Core
 
 			var content = await getContent();
 			var queueInfo = EnsureQueue(source);
-			var queueToBus = queueInfo.Item2;
+			var queueToBus = queueInfo.toBus;
 			var message = _serializer.Deserialize(content);
 			await queueToBus.Entry.Enqueue(message);
 			return new EnqueueResponse(ResponseEnum.Succeeded);
@@ -176,7 +181,7 @@ namespace TUtils.Messages.Core
 				return new DequeueResponse(ResponseEnum.Timeout, null);
 
 			var queueInfo = EnsureQueue(source);
-			var queueToClient = queueInfo.Item3;
+			var queueToClient = queueInfo.toSource;
 			var res = await queueToClient.Exit.Dequeue(_getTimeoutForLongPollingRequest());
 			if (res.TimeoutElapsed)
 				return new DequeueResponse(ResponseEnum.Timeout, null);

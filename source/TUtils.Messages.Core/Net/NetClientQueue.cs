@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using TUtils.Common;
 using TUtils.Common.Extensions;
@@ -10,6 +10,65 @@ using TUtils.Messages.Common.Queue;
 
 namespace TUtils.Messages.Core.Net
 {
+	/// <summary>
+	/// A network-enabled queue implementation that provides transparent HTTP-based communication
+	/// to remote message servers while implementing the standard IQueueTail interface.
+	/// 
+	/// This class acts as a bridge between the local queue interface and remote HTTP-based message
+	/// servers, enabling distributed messaging scenarios where local components can send and receive
+	/// messages from remote services as if they were local queues.
+	/// 
+	/// Key Features:
+	/// - Implements IQueueTail interface for seamless integration with local messaging infrastructure
+	/// - HTTP-based communication using POST for enqueue and GET for dequeue operations
+	/// - Automatic message serialization/deserialization for network transmission
+	/// - Built-in retry mechanism with configurable retry intervals for failed requests
+	/// - Timeout handling with intelligent retry logic to prevent server overload
+	/// - Support for both byte array and string message content types
+	/// 
+	/// Network Communication:
+	/// - Uses INetClient for actual HTTP communication to remote servers
+	/// - Serializes messages using IMessageSerializer before network transmission
+	/// - Handles network failures gracefully with configurable retry intervals
+	/// - Implements backoff strategy to avoid overwhelming servers during outages
+	/// 
+	/// Retry Logic:
+	/// The queue implements intelligent retry behavior for failed dequeue operations:
+	/// - Tracks time of last dequeue attempt to enforce minimum retry intervals
+	/// - Calculates remaining timeout based on elapsed time since request start
+	/// - Automatically retries dequeue operations until timeout is reached
+	/// - Prevents server overload by enforcing minimum wait times between requests
+	/// 
+	/// Usage in Distributed Architecture:
+	/// - Used by ClientStandardEnvironment to connect local buses to remote servers
+	/// - Enables transparent message routing between local and remote message buses
+	/// - Supports multiple concurrent connections to different remote servers
+	/// - Provides foundation for building resilient distributed messaging systems
+	/// 
+	/// Thread Safety:
+	/// - Safe for concurrent access from multiple threads
+	/// - Uses atomic operations and proper async/await patterns
+	/// - No internal state synchronization required due to stateless HTTP design
+	/// 
+	/// Performance Considerations:
+	/// - Retry intervals should be configured based on network latency and server capacity
+	/// - Long polling timeouts on server side should exceed retry intervals
+	/// - Consider using multiple NetClientQueue instances for load distribution
+	/// 
+	/// Example Integration:
+	/// <code>
+	/// var queue = new NetClientQueue(
+	///     clientFactory, 
+	///     serializer, 
+	///     timeProvider,
+	///     new Uri("http://messageserver:8080"), 
+	///     retryIntervalMs: 5000);
+	///     
+	/// // Use like any local queue
+	/// await queue.Enqueue(message);
+	/// var response = await queue.Dequeue(timeoutMs: 30000);
+	/// </code>
+	/// </summary>
 	public class NetClientQueue : IQueueTail, IDisposable
 	{
 		private readonly IMessageSerializer _serializer;

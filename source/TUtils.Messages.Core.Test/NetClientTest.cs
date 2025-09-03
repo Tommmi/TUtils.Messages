@@ -83,7 +83,7 @@ namespace TUtils.Messages.Core.Test
 			var rootAssembly = Assembly.GetAssembly(GetType());
 			var envServer = new ServerStandardEnvironment(timeoutForLongPollingRequest: 2000,
 				rootAssemblies: rootAssembly);
-			var envClient = new ClientStandardEnvironment(
+			using var envClient = new ClientStandardEnvironment(
 				clientUri: "Thomas",
 				additionalConfiguration: null,
 				diconnectedRetryIntervallTimeMs: 30 * 1000,
@@ -139,7 +139,7 @@ namespace TUtils.Messages.Core.Test
 			var rootAssembly = Assembly.GetAssembly(GetType());
 			var envServer = new ServerStandardEnvironment(timeoutForLongPollingRequest: 2*60*1000,
 				rootAssemblies: rootAssembly);
-			var envClient = new ClientStandardEnvironment(
+			using var envClient = new ClientStandardEnvironment(
 				clientUri: "Thomas",
 				additionalConfiguration: null,
 				diconnectedRetryIntervallTimeMs: 30 * 1000,

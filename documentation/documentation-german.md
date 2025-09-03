@@ -1,26 +1,22 @@
 # Messaging Framework
 ## Was ist TUtils.Messages ?
-`TUtils.Messages` ermöglicht die Errichtung einer virtuellen Kommunikationsinfrastruktur, mittels derer verschiedene 
-Programm-Komponenten miteinander kommunizieren. Virtuell ist diese Infrastruktur insofern, dass die miteinander 
-kommuniziernden Programm-Komponenten nichts über den physischen Ort oder die verwendete Technologie des genutzten 
-Kommunikationsmediums oder des Kommunikationspartners wissen. Für die beteiligten Kommunikationskomponenten hängen 
+`TUtils.Messages` ist ein Framework und Toolset rund um die Nutzung einer Messagebus getriebenen Kommunikationsinfrastruktur. Ein Bus ist im Gegensatz zu Webservices
+- von Haus aus multidirektional (Das ist sinnvoll, wenn alle Kommunikationspartner von sich aus aktiv sind.)
+- auf asynchrone Kommnuikation ausgelegt (das ist sinnvoll, wenn der Aufrufer nicht bis zur Antwort blockiert werden soll.)
+- verbindungslos (der Sender kennt nicht den Empfänger. Stattdessen registriert sich der Empfänger für Messages am Bus. Das ist sinnvoll, wenn ein höherer Grad an Entkopplung erwünscht ist)
+
+Für die beteiligten Kommunikationskomponenten hängen 
 alle an einem virtuellen Datenbus, unabhängig davon, ob alle Teilkomponenten im selben Thread, im selben Prozess, 
 auf der selben Maschine oder auf unterschiedlichen Servern oder unterschiedlichen Clients laufen. 
 Jeder kann mit jedem kommunizieren, solange sie am gleichen Datenbus hängen. Bei der Konfiguration der 
 konkreten Kommunikationsinfrastruktur können im Prinzip unterschiedlichste Technologien zum Einsatz kommen: 
-Inprocess-Queuing, HTTP, IP, Schmalbandfunk, SMS, Email, Windows-Sockets, Shared Memory, WebDAV. 
+Inprocess-Queuing, HTTPS, IP, Schmalbandfunk, SMS, Email, Windows-Sockets, Shared Memory, WebDAV. 
 Alles was im Prinzip geeignet ist, Daten zu transportieren und Signale zu senden, kann genutzt werden.
 
 `TUtils.Messages` verfügt derzeit nur über Implementationen für .NET, HTTP und Inprocess-Queueing. Eine Implementation 
 für JavaScript ist derzeit in Arbeit.
 
-`TUtils.Messages` ist Message-orientiert: Die Kommunikation erfolgt asynchron über Messages, was nichts anderes 
-sind als Klasseninstanzen, die komplett(!) serialisierbar sind. Bei der Gestaltung der .NET Implementation wurde 
-viel Wert darauf gelegt, dass man mittels des Schlüsselworts `await` flüssigen Code schreiben kann, was bei 
-asynchronen Schnittstellen nicht unbedingt selbstverständlich ist.
-
-`TUtils.Messages` ist Daten-Bus-orientiert: Alle Kommunikationsmodule registrieren sich an einem Bus und können 
-Messages senden und empfangen. 
+`TUtils.Messages` Bei der Gestaltung der .NET Implementation wurde viel Wert darauf gelegt, dass man trotz des asynchronen Charakters einer Message-Architektur im Programmfluss mittels await auf eine Nachricht warten kann. Herkömmlicherweise werden Nachrichten als Requests in Controllern verarbeitet. Hier kann man aber in den aktiven Prozessen an beliebeigen Stellen des Programmcodes auf bestimmte Messages warten. Das ermöglicht es, Prozessabläufe lesbar und ununterbrochen zu schreiben. 
 
 ## Wozu eignet sich TUtils.Messages ?
 - TUtils.Messages ermöglicht Message-basierte Kommunikation. Darum ist das **Hauptfeature** die Kommunikation 
@@ -55,17 +51,14 @@ Die einfachste Möglichkeit, einen lokalen Messagebus zu erzeugen, der Messages 
 ist folgende:
 
 ``` CSharp
-var logger = new Log4NetWriter();
-var simpleMessageEnvironment = new LocalBusEnvironment(logger);
+this.InitializeLog4NetLogging();
+var simpleMessageEnvironment = new LocalBusEnvironment();
 ```
 
 Natürlich kann man auch andere Logger verwenden:
 ``` CSharp
 // usefull in Unittests:
-var logger = new LogConsoleWriter(
-    LogSeverityEnum.WARNING,
-    namespacesWhiteList: new List<string> { "*" },
-    namespacesBlackList: new List<string>());
+this.InitializeConsoleLogging(LogSeverityEnum.INFO);
 ```
 
 Um einen eigenen Logger zu definieren, muss man das Interface `ILogWriter` implementieren.

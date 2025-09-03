@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
@@ -21,7 +21,67 @@ using TUtils.Messages.Core.Serializer;
 
 namespace TUtils.Messages.Core
 {
-	public class ClientStandardEnvironment
+	/// <summary>
+	/// A comprehensive client-side messaging environment that combines local in-process messaging 
+	/// capabilities with network client functionality for distributed applications.
+	/// 
+	/// This class serves as a hybrid messaging environment that enables applications to:
+	/// - Perform local in-process messaging between components
+	/// - Connect to remote servers via HTTP-based messaging
+	/// - Bridge local and remote message buses seamlessly
+	/// - Handle network disconnections and reconnections automatically
+	/// 
+	/// Key Features:
+	/// - Built on top of LocalBusEnvironment for local messaging infrastructure
+	/// - Bridge system that joins local and remote message buses
+	/// - HTTP-based network client factory for server connections
+	/// - Automatic retry logic for failed network operations
+	/// - Message serialization for network transmission
+	/// - Multiple concurrent server connections support
+	/// 
+	/// Architecture:
+	/// The ClientStandardEnvironment internally uses a LocalBusEnvironment for all local messaging
+	/// operations and extends it with network capabilities through:
+	/// - NetClientQueue: Handles HTTP-based message transmission to servers
+	/// - BusProxy: Represents remote message buses as local bus interfaces
+	/// - Bridge: Connects local bus with multiple remote buses transparently
+	/// 
+	/// Usage Scenarios:
+	/// - Distributed applications where clients need to communicate with remote services
+	/// - Microservice architectures requiring both local and remote messaging
+	/// - Applications that need to aggregate data from multiple remote servers
+	/// - Systems requiring resilient network communication with retry mechanisms
+	/// 
+	/// Comparison with other environments:
+	/// - LocalBusEnvironment: In-process messaging only, no network capabilities
+	/// - ServerStandardEnvironment: Hosts services for incoming client connections
+	/// - ClientStandardEnvironment: Consumes remote services while providing local messaging
+	/// 
+	/// Example usage:
+	/// <code>
+	/// var client = new ClientStandardEnvironment(
+	///     clientUri: "MyClient", 
+	///     additionalConfiguration: null,
+	///     disconnectedRetryIntervalTimeMs: 30000,
+	///     rootAssemblies: Assembly.GetExecutingAssembly());
+	/// 
+	/// // Connect to remote server
+	/// var remoteBus = await client.ConnectToServer(new Uri("http://server:8080"));
+	/// 
+	/// // Send message to remote server (bridged automatically)
+	/// var response = await client.BusStop.Send(request);
+	/// 
+	/// // Disconnect when done
+	/// client.DisconnectFromServer(new Uri("http://server:8080"));
+	/// </code>
+	/// 
+	/// Important Notes:
+	/// - Always dispose the instance to clean up network resources
+	/// - Configure appropriate retry intervals based on network reliability
+	/// - Ensure message types are serializable and available in rootAssemblies
+	/// - The bridge automatically handles message routing between local and remote buses
+	/// </summary>
+	public class ClientStandardEnvironment : IDisposable
 	{
 		#region fields
 
@@ -30,6 +90,7 @@ namespace TUtils.Messages.Core
 		private readonly IMessageBusBaseProtocol _messageBusBaseProtocol;
 		private readonly IndexedTable<Uri, BusProxy, NetClientQueue> _netQueues = new IndexedTable<Uri, BusProxy, NetClientQueue>();
 		private readonly object _sync = new object();
+		private readonly LocalBusEnvironment _localBusEnvironment;
 
 		#endregion
 
@@ -115,23 +176,23 @@ namespace TUtils.Messages.Core
 			int diconnectedRetryIntervallTimeMs,
 			params Assembly[] rootAssemblies)
 		{
-			var localBusEnvironment = new LocalBusEnvironment();
+			_localBusEnvironment = new LocalBusEnvironment();
 			_diconnectedRetryIntervallTimeMs = diconnectedRetryIntervallTimeMs;
 			ClientUri = clientUri;
-			CancelSource = localBusEnvironment.CancelSource;
+			CancelSource = _localBusEnvironment.CancelSource;
 			CancellationToken = CancelSource.Token;
-			QueueFactory = localBusEnvironment.InprocessQueueFactory;
-			BusStopFactory = localBusEnvironment.BusStopFactory;
-			UniqueTimeStampCreator = localBusEnvironment.UniqueTimeStampCreator;
-			SystemTime = localBusEnvironment.SystemTime;
+			QueueFactory = _localBusEnvironment.InprocessQueueFactory;
+			BusStopFactory = _localBusEnvironment.BusStopFactory;
+			UniqueTimeStampCreator = _localBusEnvironment.UniqueTimeStampCreator;
+			SystemTime = _localBusEnvironment.SystemTime;
 			_messageBusBaseProtocol = new MessageBusBaseProtocol();
 			Serializer = new MessageSerializer(
 				rootAssemblies: rootAssemblies.ToList(),
 				blacklistFilter: type => false,
 				additionalTypes: null);
 
-			Bus = localBusEnvironment.Bus;
-			BusStop = localBusEnvironment.BusStop;
+			Bus = _localBusEnvironment.Bus;
+			BusStop = _localBusEnvironment.BusStop;
 			Bridge = new Bridge();
 #pragma warning disable CS4014 // Because this call is not awaited, execution of the current method continues before the call is completed
 			Bridge.AddBus(Bus).LogExceptions();
@@ -140,5 +201,10 @@ namespace TUtils.Messages.Core
 		}
 
 		#endregion
+
+		public void Dispose()
+		{
+			_localBusEnvironment?.Dispose();
+		}
 	}
 }
