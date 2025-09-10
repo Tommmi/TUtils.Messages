@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -19,8 +19,10 @@ namespace TUtils.Messages.Core
 		private readonly INetServer _netServer;
 		private readonly int _listenPort;
 		private readonly CancellationToken _cancellationToken;
+		private readonly int _maxRequestBodySizeBytes;
+		private readonly int _maxConcurrentRequests;
+		private readonly SemaphoreSlim _concurrencySemaphore;
 		private CancellationTokenRegistration? _cancellationRegistration;
-		private HttpListener _httpListener;
 		private Task _serverTask;
 		
 		private object _sync = new ();
@@ -36,12 +38,17 @@ namespace TUtils.Messages.Core
 		public SimpleHttpServer(
 			INetServer netServer,
 			CancellationToken cancellationToken,
-			int listenPort
+			int listenPort,
+			int maxRequestBodySizeBytes = 10 * 1024 * 1024, // 10MB default
+			int maxConcurrentRequests = 100
 			)
 		{
 			_netServer = netServer;
 			_listenPort = listenPort;
 			_cancellationToken = cancellationToken;
+			_maxRequestBodySizeBytes = maxRequestBodySizeBytes;
+			_maxConcurrentRequests = maxConcurrentRequests;
+			_concurrencySemaphore = new SemaphoreSlim(maxConcurrentRequests, maxConcurrentRequests);
 		}
 
 		public async Task<bool> StartAndWait(TimeSpan timeout)
@@ -93,7 +100,7 @@ namespace TUtils.Messages.Core
 			return _serverTask ?? Task.CompletedTask;
 		}
 
-		public void Stop()
+		public void InitiateStopping()
 		{
 			lock (_sync)
 			{
@@ -111,14 +118,6 @@ namespace TUtils.Messages.Core
 						throw new ArgumentOutOfRangeException();
 				}
 			}
-
-
-			if (_httpListener?.IsListening ?? false)
-			{
-				_httpListener.Stop();
-				_httpListener.Close();
-			}
-			_httpListener = null;
 		}
 
 		private async Task ServerWorkerTask(CancellationToken cancellationToken, INetServer netServer)
@@ -130,14 +129,14 @@ namespace TUtils.Messages.Core
 			{
 				bool mayTryAgain = false;
 
-				using (_httpListener = new HttpListener())
+				using (var httpListener = new HttpListener())
 				{
-					_cancellationRegistration = cancellationToken.Register(Stop);
+					_cancellationRegistration = cancellationToken.Register(InitiateStopping);
 
 					try
 					{
-						_httpListener.Prefixes.Add($"http://{serverDomain}:{_listenPort}/");
-						_httpListener.Start();
+						httpListener.Prefixes.Add($"http://{serverDomain}:{_listenPort}/");
+						httpListener.Start();
 
 						lock (_sync)
 						{
@@ -165,9 +164,9 @@ namespace TUtils.Messages.Core
 
 							cancellationToken.ThrowIfCancellationRequested();
 
-							var context = await _httpListener.GetContextAsync();
+							var context = await httpListener.GetContextAsync();
 #pragma warning disable 4014
-							HandleRequest(netServer, context).LogExceptions();
+							HandleRequestWithConcurrencyLimit(netServer, context).LogExceptions();
 #pragma warning restore 4014
 						}
 					}
@@ -211,7 +210,7 @@ namespace TUtils.Messages.Core
 						}
 					}
 
-					if(!mayTryAgain)
+					if (!mayTryAgain)
 					{
 						return;
 					}
@@ -219,7 +218,20 @@ namespace TUtils.Messages.Core
 			}
 		}
 
-		private static async Task HandleRequest(INetServer netServer, HttpListenerContext context)
+		private async Task HandleRequestWithConcurrencyLimit(INetServer netServer, HttpListenerContext context)
+		{
+			await _concurrencySemaphore.WaitAsync(_cancellationToken);
+			try
+			{
+				await HandleRequest(netServer, context, _maxRequestBodySizeBytes);
+			}
+			finally
+			{
+				_concurrencySemaphore.Release();
+			}
+		}
+
+		private static async Task HandleRequest(INetServer netServer, HttpListenerContext context, int maxRequestBodySizeBytes)
 		{
 			using var response = context.Response;
 			var request = context.Request;
@@ -250,23 +262,32 @@ namespace TUtils.Messages.Core
 
 			if (request.RawUrl?.EndsWith("enqueue")??false)
 			{
+				// Check Content-Length header first
+				if (request.ContentLength64 > maxRequestBodySizeBytes)
+				{
+					SendError(response, HttpStatusCode.BadRequest, 
+						$"Request body too large. Maximum allowed: {maxRequestBodySizeBytes} bytes");
+					return;
+				}
+
+				var byteMessageContent = await ReadBodySafely(maxRequestBodySizeBytes, request);
+				if(byteMessageContent == null)
+				{
+					SendBadRequest(response, $"Request body exceeds maximum size of {maxRequestBodySizeBytes} bytes");
+					return;
+				}
+
 				await netServer.OnEnqueue(
 					source: clientAddress,
 					ipAddress: ipOfClient,
-#pragma warning disable CS1998 // Async method lacks 'await' operators and will run synchronously
-					getContent: async () =>
-					{
-						using var memStream = new MemoryStream();
-						await request.InputStream.CopyToAsync(memStream);
-						return new ByteMessageContent(memStream.ToArray());
-					});
-#pragma warning restore CS1998 // Async method lacks 'await' operators and will run synchronously
+					getContent: async () => byteMessageContent);
 			}
 			else if (request.RawUrl?.EndsWith("dequeue")??false)
 			{
 				var res = await netServer.OnDequeue(
 					clientAddress,
 					ipOfClient);
+
 				switch (res.Result)
 				{
 					case ResponseEnum.Succeeded:
@@ -290,6 +311,28 @@ namespace TUtils.Messages.Core
 			{
 				SendBadRequest(response, "Missing X-Custom header");
 			}
+		}
+
+		private static async Task<ByteMessageContent> ReadBodySafely(int maxRequestBodySizeBytes, HttpListenerRequest request)
+		{
+			using var memStream = new MemoryStream();
+
+			var buffer = new byte[8192];
+			int totalBytesRead = 0;
+			int bytesRead;
+
+			while ((bytesRead = await request.InputStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+			{
+				totalBytesRead += bytesRead;
+				if (totalBytesRead > maxRequestBodySizeBytes)
+				{
+					return null;
+				}
+				memStream.Write(buffer, 0, bytesRead);
+			}
+
+			var byteMessageContent = new ByteMessageContent(memStream.ToArray());
+			return byteMessageContent;
 		}
 
 		public static bool TryParse(string? s, out NetNodeAddress? address)
@@ -345,9 +388,10 @@ namespace TUtils.Messages.Core
 
 		public void Dispose()
 		{
-			Stop();
+			InitiateStopping();
 			_cancellationRegistration?.Dispose();
 			_cancellationRegistration = null;
+			_concurrencySemaphore?.Dispose();
 		}
 	}
 }
