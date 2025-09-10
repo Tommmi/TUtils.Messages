@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -9,6 +9,39 @@ using TUtils.Messages.Common.Queue;
 
 namespace TUtils.Messages.Core.Queue
 {
+	/// <summary>
+	/// Abstract base class for implementing queue adapters that enhance existing queues
+	/// with additional functionality while maintaining the IQueueTail interface.
+	/// 
+	/// This class provides a foundation for creating decorators and adapters that can
+	/// add cross-cutting concerns like reliability, encryption, monitoring, or network
+	/// transport to existing queue implementations. It follows the decorator pattern
+	/// to enable flexible composition of queue behaviors.
+	/// 
+	/// Adapter Pattern Implementation:
+	/// - Wraps existing IQueueEntry and IQueueExit implementations
+	/// - Provides hook methods for intercepting enqueue/dequeue operations
+	/// - Maintains transparent queue interface for seamless integration
+	/// - Supports adapter chaining for multiple enhancement layers
+	/// 
+	/// Key Features:
+	/// - Template method pattern with customizable hook points
+	/// - Proper resource management through IDisposable
+	/// - Cancellation token integration for graceful shutdown
+	/// - Thread-safe operation with proper async patterns
+	/// - Message waiting capabilities for temporary message handlers
+	/// 
+	/// Extension Points:
+	/// - EnqueueHook: Override to add behavior during message sending
+	/// - DequeueHook: Override to add behavior during message receiving
+	/// - Custom initialization and cleanup in derived classes
+	/// 
+	/// Common Adapter Types:
+	/// - ReliableQueueAdapter: Adds retry logic and acknowledgments
+	/// - CryptoQueueAdapter: Adds encryption and cryptographic sessions
+	/// - NetworkQueueAdapter: Bridges local and remote queue implementations
+	/// - MonitoringQueueAdapter: Adds metrics and logging capabilities
+	/// </summary>
 	public abstract class QueueAdapterBase : IQueueTail, IDisposable
 	{
 		// ReSharper disable once MemberCanBePrivate.Global

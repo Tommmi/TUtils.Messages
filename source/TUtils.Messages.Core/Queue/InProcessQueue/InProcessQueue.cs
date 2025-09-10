@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +9,39 @@ using TUtils.Messages.Common.Queue;
 
 namespace TUtils.Messages.Core.Queue.InProcessQueue
 {
+	/// <summary>
+	/// High-performance in-memory queue implementation optimized for local message processing.
+	/// 
+	/// This implementation provides priority-based message queuing with support for concurrent
+	/// producers and consumers. It uses priority queues internally to ensure high-priority
+	/// messages are processed before lower-priority ones, making it ideal for scenarios
+	/// where message importance varies.
+	/// 
+	/// Key Features:
+	/// - Priority-based message ordering using IPrioMessage.Priority
+	/// - Thread-safe concurrent access for multiple producers/consumers
+	/// - Asynchronous operations with proper cancellation support
+	/// - Event-driven notification system for efficient waiting
+	/// - Memory-efficient internal queue management
+	/// 
+	/// Priority Handling:
+	/// - Messages implementing IPrioMessage use their Priority property (0-255)
+	/// - Non-priority messages default to priority 200 (low priority)
+	/// - Lower priority values are processed first (0 = highest priority)
+	/// - Multiple messages of same priority are processed in FIFO order
+	/// 
+	/// Performance Characteristics:
+	/// - O(1) enqueue operations with priority handling
+	/// - O(log n) priority queue management for different priority levels
+	/// - Efficient event-based waiting without polling overhead
+	/// - Lock-based synchronization optimized for high-throughput scenarios
+	/// 
+	/// Thread Safety:
+	/// - All operations are fully thread-safe
+	/// - Supports concurrent enqueueing and dequeuing
+	/// - Uses fine-grained locking to minimize contention
+	/// - Event system ensures safe async waiting without race conditions
+	/// </summary>
 	public class InProcessQueue : IQueue, IQueueEntry, IQueueExit
     {
 		public IQueueEntry Entry => this;

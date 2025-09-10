@@ -6,7 +6,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TUtils.Common.Logging;
-using TUtils.Common.Logging.Common;
 using TUtils.Messages.Common;
 using TUtils.Messages.Common.Net;
 using TUtils.Messages.Core.Net;
@@ -59,7 +58,7 @@ namespace TUtils.Messages.Core
 					}
 				}
 
-				await Task.Delay(50);
+				await Task.Delay(50, _cancellationToken);
 			}
 
 			return false;
@@ -86,7 +85,7 @@ namespace TUtils.Messages.Core
 				}
 			}
 
-			_serverTask = ServerThread(_cancellationToken, _netServer).LogExceptions();
+			_serverTask = ServerWorkerTask(_cancellationToken, _netServer).LogExceptions();
 		}
 
 		public Task WaitForTermination()
@@ -122,7 +121,7 @@ namespace TUtils.Messages.Core
 			_httpListener = null;
 		}
 
-		private async Task ServerThread(CancellationToken cancellationToken, INetServer netServer)
+		private async Task ServerWorkerTask(CancellationToken cancellationToken, INetServer netServer)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			
@@ -234,7 +233,7 @@ namespace TUtils.Messages.Core
 			}
 
 			// Header-Inhalt validieren (falls es einen TryParse o.ä. gibt – bevorzugt statt ctor-Exception)
-			if (!TryParse(rawHeader,out var clientaddress))
+			if (!TryParse(rawHeader,out var clientAddress))
 			{
 				SendError(response, HttpStatusCode.BadRequest,
 					$"Invalid header {NetHttpClient.NetNodeAddressHttpHeaderValueName}: '{rawHeader}'");
@@ -248,26 +247,25 @@ namespace TUtils.Messages.Core
 			}
 
 			var ipOfClient = request.RemoteEndPoint.Address;
-			if (request.RawUrl.EndsWith("enqueue"))
+
+			if (request.RawUrl?.EndsWith("enqueue")??false)
 			{
 				await netServer.OnEnqueue(
-					source: clientaddress,
+					source: clientAddress,
 					ipAddress: ipOfClient,
 #pragma warning disable CS1998 // Async method lacks 'await' operators and will run synchronously
 					getContent: async () =>
 					{
-						using (var memStream = new MemoryStream())
-						{
-							await request.InputStream.CopyToAsync(memStream);
-							return new ByteMessageContent(memStream.ToArray());
-						}
+						using var memStream = new MemoryStream();
+						await request.InputStream.CopyToAsync(memStream);
+						return new ByteMessageContent(memStream.ToArray());
 					});
 #pragma warning restore CS1998 // Async method lacks 'await' operators and will run synchronously
 			}
-			else if (request.RawUrl.EndsWith("dequeue"))
+			else if (request.RawUrl?.EndsWith("dequeue")??false)
 			{
 				var res = await netServer.OnDequeue(
-					clientaddress,
+					clientAddress,
 					ipOfClient);
 				switch (res.Result)
 				{
@@ -313,16 +311,13 @@ namespace TUtils.Messages.Core
 
 
 
-		// 1) Kleine Helfer
 		private static bool TryGetRequiredHeader(HttpListenerRequest request, string name, out string value)
 		{
-			// Indexer ist ok; gibt null zurück, wenn der Header fehlt
 			value = request.Headers[name];
 
 			if (!string.IsNullOrWhiteSpace(value))
 				return true;
 
-			// Falls du mehrere gleiche Header erwartest:
 			var vals = request.Headers.GetValues(name);
 			value = vals?.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
 

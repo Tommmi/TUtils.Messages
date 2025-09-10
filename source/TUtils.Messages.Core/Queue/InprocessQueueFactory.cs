@@ -4,6 +4,32 @@ using TUtils.Messages.Common.Queue;
 
 namespace TUtils.Messages.Core.Queue
 {
+	/// <summary>
+	/// High-performance factory for creating and pooling in-process message queues.
+	/// 
+	/// This implementation provides efficient queue management through object pooling,
+	/// reducing garbage collection pressure and improving performance in high-throughput
+	/// messaging scenarios. It creates InProcessQueue instances optimized for local
+	/// in-process communication with proper cancellation support.
+	/// 
+	/// Key Features:
+	/// - Object pooling for performance optimization
+	/// - Thread-safe pool management with concurrent access support
+	/// - Cancellation token integration for graceful shutdown
+	/// - Memory-efficient queue reuse strategy
+	/// 
+	/// Performance Benefits:
+	/// - Reduces object allocations through queue pooling
+	/// - Minimizes GC pressure in high-frequency queue scenarios
+	/// - Provides consistent queue configuration across instances
+	/// - Optimized for local in-process messaging patterns
+	/// 
+	/// Pooling Behavior:
+	/// - Create() first checks pool for available instances before creating new ones
+	/// - ReuseQueue() clears and returns queues to pool for later reuse
+	/// - Thread-safe pool access ensures correct behavior under concurrency
+	/// - Pool size is implicitly managed based on usage patterns
+	/// </summary>
 	public class InprocessQueueFactory : IQueueFactory
 	{
 		private readonly CancellationToken _cancellationToken;
