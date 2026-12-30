@@ -1,397 +1,202 @@
 # Messaging Framework
+
 ## What is TUtils.Messages ?
-`TUtils.Messages` allows the establishment of a virtual communication infrastructure, by means of which different
-program components are able to communicate with each other. "Virtual" means that the communicating program components 
-don't know anything about the location or the technology used for the communication medium or the communication component.
-For all of the participating communication components it looks as if they all are attached to a virtual data bus,
-regardless of whether the sub-components are running in the same thread, in the same process,
-run on the same machine or on different servers or different clients.
-Everyone can communicate with each other as long as they are attached to the same bus. While configuring the
-specific communication infrastructure there may appear different technologies:
-inprocess queuing, HTTP, IP, narrow band radio, SMS, Email, Windows sockets, shared memory, WebDAV.
-All that is basically suitable to carry data and to transmit signals, could be used 
-(as long as there exists an implemention for that technology or medium).
 
-`TUtils.Messages` currently only has implementations for .NET, HTTP and inprocess queueing. An implementation for 
-JavaScript is currently in progress.
+`TUtils.Messages` connects components through a message bus. Participants can send messages and register handlers independently. A sender need not know which handler processes the message or whether the receiver is in the same process.
 
-`TUtils.Messages` is message-oriented: The communication takes place asynchronously using messages, which are nothing more than 
-class instances that are completely (!) serializable. When designing the .NET implementation of this messaging framework
-it has placed great emphasis on the potentiality to write fluent code by using the keyword `await`.
-
-`TUtils.Messages` is data-bus-oriented: All communication modules will be registered at a bus and can send and receive messages.
+The bus is asynchronous. A workflow can use `await` to wait for a filtered message at the point where it needs it. This keeps the workflow readable, although debugging across several asynchronous components can be harder. Complex workflows can still be modeled as state machines.
 
 ## What is `TUtils.Messages` for ?
-- `TUtils.Messages` enables message-based communication. Therefore, the **main feature** is the communication
-between simultaneously running processes, tasks and threads.
-- `TUtils.Messages` enables virtualization of the communication infrastructure. Therefore, automated component or system tests 
-can be easily developed in a way that they can run independently of the network infrastructure.
-- *(Pure academic considerations:)* Basically the virtual bus is not client-server-oriented.
-Therefore (considered from application logic perspective) the role of the server is omitted. 
-Although participants can take the role of a service, the role of a central server isn't mandatory anymore. 
-Therefore it's possible to operate an application that uses a global communication network without the need of 
-programming and maintaining a central application server. How can that be? From a technical perspective you do need 
-a server to use the Internet as a transport layer, because underlying communication technology is client-server-based. 
-But this server needn't necessarily be specific to the application, but must simply provide a global bus to the application.
-An applying for such a scenario could be (for example) a company-internal ad-hoc ongoing team application, 
-without the need of installing a server by a network administrator.
-Since the technology does not matter, the application can also work as a JavaScript program in a browser.
-Unlike a web application of a web service provider, the data needn't be hosted by a third party.
-Independently of these considerations, however, the main objective of `TUtils.Messages` remains communication 
-between simultaneously running operations.
+
+- Communication between tasks, threads, and processes.
+- Component and system tests that exercise the same bus inside a process without depending on the network.
+
+The .NET library provides in-process queues and an HTTP transport. Only messages sent over the network need to be serializable for transport.
 
 ## Programming
+
 ### Requirements
-- .NET 4.6.1
-- (other platforms particular JavaScript are in process)
+
+The current NuGet packages and the `Common`, `Core`, and `Core.Test` projects in `source\TUtils.Messages.sln` target .NET 10 (`net10.0`). Building the solution requires the .NET 10 SDK or newer. The separate `TUtils.Messages.Script` web project targets .NET 8 and is not part of the solution.
 
 ### Installation
-- [Download](https://github.com/Tommmi/TUtils.Messages/archive/master.zip) current version .
-- unpack
-- Bind following assemblies into your own project:
-    - `{repository}\lib\TUtils.Common.dll`
-    - `{repository}\lib\TUtils.Messages.Common.dll`
-    - `{repository}\lib\TUtils.Messages.Core.dll`
-    - `{repository}\lib\NetSerializer.dll` (third party [library](https://github.com/tomba/netserializer))
 
+In a .NET 10 project:
+
+```shell
+dotnet add package TUtils2.Messages.Core
+```
+
+`TUtils2.Messages.Core` brings in `TUtils2.Messages.Common`. Install `TUtils2.Messages.Common` directly if you only need the interfaces.
 
 ### Create A Local Bus
-The simplest way to generate a local message bus, which transports messages within a process, is the following:
 
-``` CSharp
-var logger = new Log4NetWriter();
-var simpleMessageEnvironment = new LocalBusEnvironment(logger);
-```
-In this case you must include the following assemby also:
-    - `{repository}\lib\log4net.dll` einbinden
+`LocalBusEnvironment` creates a `MessageBus` and a default endpoint (`BusStop`). Use `AddNewBusStop` to create more endpoints. Initialize logging first through `TUtils.Common.Logging`, not through the constructor. Example `Program.cs` for a console application:
 
-Of course you can also use another logger:
-``` CSharp
-// usefull in Unittests:
-var logger = new LogConsoleWriter(
-    LogSeverityEnum.WARNING,
-    namespacesWhiteList: new List<string> { "*" },
-    namespacesBlackList: new List<string>());
-```
+```csharp
+using System;
+using System.Threading.Tasks;
+using TUtils.Common.Logging;
+using TUtils.Common.Logging.Common;
+using TUtils.Messages.Common.Common;
+using TUtils.Messages.Common.Messages;
+using TUtils.Messages.Core;
 
-To define your own logger, you have to implement the interface `ILogWriter`.
+new object().InitializeConsoleLogging(LogSeverityEnum.INFO);
 
-`LocalBusEnvironment` is merely a convenient way for a default initialization of a bus.
-A bus is a class that implements the interface `IMessageBus`, but at least the interface` IMessageBusBase`.
-Of these, there are two:
-- `MessageBus`: in-process (local) Bus
-- `BusProxy`: place holder, to access a remote bus.
-
-So in order to generate a local bus, you have to instantiate the class `MessageBus` whose constructor requires a series of
-dependency injection parameters. Instantiate `MessageBus` manually to influence the default behavior in detail.
-
-> Due to performance issues the implementation of `MessageBus` doesn't execute any serialization or deserialization of the messages.
-So the passed messages will be transfered directly as references. Therefore a receiver of a message should never modify the received message.
-
-### Send Messages
-Though a bus (`IMessageBus`) provides a way to send messages already 
-``` CSharp
-await simpleMessageEnvironment.Bus.SendPort.Enqueue(new MyMessage());
-```
-it is strongly recommended to access the bus only over a bus stop. A bus stop is a class which implements 
-interface `IBusStop`. A BusStop has its own global address, which can be passed in messages. 
-Messages that implement the interface `IAddressedMessage`, have a
-destination address. Messages that implement the interface `IRequestMessage`, also have a source address,
-which is automatically set by BusStop when sending a message.
-
-> In a bus it's not up to the sender of a message, to determine the receiver of the message. Instead of that
-the receiver determines which messages it receives. So you can register in a BusStop for messages, 
-which have the same destination address as the BusStop. But it is also possible to obtain any other message, if you want.
-
-`LocalBusEnvironment` already defines a default BusStop:
-``` CSharp
-IBusStop LocalBusEnvironment.BusStop { get; }
-```
-But you may add new bus stops if you want:
-``` CSharp
-Task<IBusStop> LocalBusEnvironment.AddNewBusStop(string busStopName)
-```
-
-
-The following methods are provided in a BusStop for sending a message:
-``` CSharp
-/// <summary>
-/// Posts message "message" into bus.
-/// If "message" implements interface IAddressedMessage, this method will set property message.Source automatically.
-/// </summary>
-/// <param name="message"></param>
-void Post(object message);
-
-/// <summary>
-/// Sends message "request" to request.Destination and returns a waiting task, which will complete only when 
-/// a message of type TResponse has been received with same request id "request.RequestId".
-/// request.RequestId and request.Source will be set by this method Send() automatically.
-/// </summary>
-/// <typeparam name="TRequest"></typeparam>
-/// <typeparam name="TResponse"></typeparam>
-/// <param name="request"></param>
-/// <returns></returns>
-Task<TResponse> Send<TRequest, TResponse>(TRequest request)
-	where TRequest : IRequestMessage
-	where TResponse : IResponseMessage;
-
-/// <summary>
-/// Sends message "request" to request.Destination and returns a waiting task, which will complete only when 
-/// a message of type TResponse has been received with same request id "request.RequestId" or given timeout 
-/// elapsed (see constructor parameter).
-/// request.RequestId and request.Source will be set by this method Send() automatically.
-/// SendWithTimeoutAndRetry() will retry to send the request up to 10 times within the given timeout.
-/// The polling intervall time will be increased be each retry, but won't be smaller than 100 ms.
-/// </summary>
-/// <typeparam name="TRequest"></typeparam>
-/// <typeparam name="TResponse"></typeparam>
-/// <param name="request"></param>
-/// <returns></returns>
-Task<TimeoutResult<TResponse>> SendWithTimeoutAndRetry<TRequest, TResponse>(TRequest request)
-	where TRequest : IRequestMessage
-	where TResponse : IResponseMessage;
-
-/// <summary>
-/// Sends message "request" to request.Destination and returns a waiting task, which will complete only when 
-/// a message of type TResponse has been received with same request id "request.RequestId" or given timeout 
-/// elapsed (see constructor parameter).
-/// request.RequestId and request.Source will be set by this method Send() automatically.
-/// This method starts only one request.
-/// </summary>
-/// <typeparam name="TRequest"></typeparam>
-/// <typeparam name="TResponse"></typeparam>
-/// <param name="request"></param>
-/// <returns></returns>
-Task<TimeoutResult<TResponse>> SendWithTimeout<TRequest, TResponse>(TRequest request)
-	where TRequest : IRequestMessage
-	where TResponse : IResponseMessage;
-
-/// <summary>
-/// Sends message "request" to request.Destination and returns a waiting task, which will complete only when 
-/// a message of type TResponse has been received with same request id "request.RequestId" or given timeout 
-/// elapsed.
-/// request.RequestId and request.Source will be set by this method Send() automatically.
-/// This method starts only one request.
-/// </summary>
-/// <typeparam name="TRequest"></typeparam>
-/// <typeparam name="TResponse"></typeparam>
-/// <param name="request"></param>
-/// <param name="timeoutMs"></param>
-/// <returns></returns>
-Task<TimeoutResult<TResponse>> SendWithTimeout<TRequest, TResponse>(TRequest request, long timeoutMs)
-	where TRequest : IRequestMessage
-	where TResponse : IResponseMessage;
-```
-
-### **Receive Messages**
-There are basically two ways to receive messages:
-#### 1. Register a message handler
-Register a delegate which is called automatically when receiving a specific message
-
-**IBusStop.On<{MessageType}>( )**  
-``` CSharp
-async void Test()
+using var env = new LocalBusEnvironment();
+var worker = await env.AddNewBusStop("echo");
+var registration = worker.On<EchoRequest>().Do((request, _) =>
 {
-    var logger = new Log4NetWriter();
-    _env = new LocalBusEnvironment(logger);
-    _env.BusStop
-    	.On<MyRequestMessage>()
-    	.Do(OnMyRequestMessage);
-}
-
-async Task OnMyRequestMessage(MyRequestMessage myRequestMessage, CancellationToken cancellationToken)
-{
-	// dosth ...
-	// cancellationToken.ThrowIfCancellationRequested();
-
-	// post response
-	_env.BusStop.Post(new MyResponseMessage(priority:1,requestMessage:myRequestMessage));
-}
-```
-
-**.FilteredBy( )**  
-To handle only messages for which fits a given filter criteria.
-``` CSharp
-_env.BusStop
-	.On<MyRequestMessage>()
-	.FilteredBy(msg => _allowedSources.Contains(msg.Source))
-	.Do(OnMyRequestMessage);
-```
-
-**.IncludingMessagesToOtherBusStops( )**  
-Also respond to messages that were not sent to the address of this bus stop.
-``` CSharp
-_env.BusStop
-	.On<MyRequestMessage>()
-	.IncludingMessagesToOtherBusStops()
-	.Do(OnMyRequestMessage);
-```
-``` CSharp
-_env.BusStop
-	.On<MyRequestMessage>()
-	.IncludingMessagesToOtherBusStops()
-	.FilteredBy(msg => _allowedSources.Contains(msg.Source))
-	.Do(OnMyRequestMessage);
-```
-
-
-
-#### 2. Await
-The second way to receive messages is to wait asynchronously in the current code flow for a message.
-
-**Send( )**  
-Send a message of type IRequestMessage and wait for the receipt of the corresponding IResponseMessage.
-``` CSharp
-async void Test()
-{
-    var request = new MyRequestMessage(priority: 1, destination: _myService);
-    var response = await _env.BusStop.Send<MyRequestMessage,MyResponseMessage>(request);
-}
-
-private class MyRequestMessage : IPrioMessage, IRequestMessage
-{
-	public MyRequestMessage(byte priority, IAddress destination)
-	{
-		Priority = priority;
-		Destination = destination;
-	}
-
-	public byte Priority { get; }
-	public IAddress Destination { get; }
-	// will be set automatically
-	public IAddress Source { get; set; }
-	// will be set automatically by Send() method
-	public long RequestId { get; set; }
-}
-
-private class MyResponseMessage : IPrioMessage, IResponseMessage
-{
-	public MyResponseMessage(byte priority, IAddress destination, long requestId)
-	{
-		Priority = priority;
-		Destination = destination;
-		RequestId = requestId;
-	}
-
-	public MyResponseMessage(byte priority, MyRequestMessage requestMessage)
-		: this(priority, requestMessage.Source, requestMessage.RequestId)
-	{
-	}
-
-	public byte Priority { get; }
-	public IAddress Destination { get; }
-	// will be set automatically
-	public IAddress Source { get; set; }
-	public long RequestId { get; set; }
-}
-```
-> **IPrioMessage**  
-Messages implementing interface `IPrioMessage` will be prefered or disadvantaged according to their priority. 
-A message without implementing interface `IPrioMessage` implicitly uses the priority **200**.
-
-**SendWithTimeout( )**  
-Uses the default timeout that was set in `LocalBusEnvironment` (20 seconds).
-``` CSharp
-var timeOutResult = await _env.BusStop.SendWithTimeout<MyRequestMessage, MyResponseMessage>(request);
-if (!timeOutResult.TimeoutElapsed)
-{
-	response = timeOutResult.Value;
-}
-```
-**WaitOnMessageToMe( )**  
-Waiting for a message that has been sent to the address of the BusStop.
-``` CSharp
-var request = new MyRequestMessage(priority: 1, destination: _myService);
-request.RequestId = 5672374;
-_env.BusStop.Post(request);
-response = await _env.BusStop.WaitOnMessageToMe<MyResponseMessage>(msg => msg.RequestId == request.RequestId);
-```
-or
-``` CSharp
-var timeOutResult = await _env.BusStop.WaitOnMessageToMe<MyResponseMessage>(
-	timeoutMs:2000,
-	filter:msg => msg.RequestId == request.RequestId && _allowedSources.Contains(msg.Source));
-if (!timeOutResult.TimeoutElapsed)
-{
-	response = timeOutResult.Value;
-}
-```
-
-### WaitForIdle()
-One of the most difficult problems to be analyzed in multi-task systems is, that individual services can be overloaded
-and the task load continues to grow. This manifests itself in the fact that queues always continue to grow. 
-Because non-overloaded sub-systems don't know that there are some other overloaded subsystems, 
-they create more and more requests to the system and overload thereby the system all the more. 
-This is a problem category, which is practically unknown in single-threaded programs with synchronous internal communication. 
-A very good solution for this is to design most messages as request / response pairs
-and to wait always for the completion of the remote message processing. Such a procedure, however, 
-slows down working performance and partially shoots down the benefits of massively parallel processing. 
-Another possibility is, to lower prioritize messages of long-during tasks and to delayed their processing (`IPrioMessage`).
-A third interesting solution, which is offered in this framework, is the following method call:
-``` CSharp
-Task IBusStop.WaitForIdle()
-```
-WaitForIdle returns a task, which only completes when the bus has no more than 5 messages processing currently. 
-The limit for the message number can be defined during the initialization of the MessageBus.
-`LocalBusEnvironment` defines 5 as default.
-
-### Creating a global bus
-So far, only scenarios were discussed, where messages were sent within a single process.
-To leave the process boundaries, local buses of the various processes or machines have to be connected with each 
-other to one single global bus. The easiest way to do this is to use the ready-to-use configurations
-`ClientStandardEnvironment` and `ServerStandardEnvironment`. Use `ClientStandardEnvironment` for
-operating system processes which operate in networks as a client. Use `ServerStandardEnvironment` for
-operating system processes which operate in networks as a central server. `LocalBusEnvironment` is no longer
-used.
-
-#### Client-PC
-``` CSharp
-var logger = new Log4NetWriter();
-var envClient = new ClientStandardEnvironment(
-	logWriter:logger,
-	clientUri: "fooBarClient", // any unique string
-	additionalConfiguration: null,
-	diconnectedRetryIntervallTimeMs: 30 * 1000);
-await envClient.ConnectToServer(new Uri("http://localhost:8097"));
-var defaultBustStop = envClient.BusStop;
-var result = await defaultBustStop.SendWithTimeoutAndRetry<TestRequestMessage, TestResponseMessage>(
-	new TestRequestMessage(envServer.BusStop.BusStopAddress, "hello world"));
-```
-
-> All messages that are being transported over the network must be serializable. 
-Therefore all message class definitions must have the attribute **[Serializable]**! 
-Do **not** use the interface `ISerializable`! If there are message classes, which aren't defined in the entry assembly (`Assembly.GetEntry()`) 
-or in one of its sub-assemblies (as in unit testing is the case), you have to manually add the assemblies 
-during initialization (see constructor of `ClientStandardEnvironment').
-
-#### Server
-``` CSharp
-var logger = new Log4NetWriter();
-var envServer = new ServerStandardEnvironment(logger, timeoutForLongPollingRequest:2*60*1000);
-var defaultBustStop = envClient.BusStop;
+    worker.Post(new EchoResponse(request));
+    return Task.CompletedTask;
+});
 
 try
 {
-	var httpServerTask = new SimpleHttpServer(
-		envServer.NetServer,
-		envServer.CancellationToken,
-		envServer.Logger,
-		listenPort:8097); // or sth else
-	httpServerTask.Start();
-	await httpServerTask.WaitForTermination();
+    var result = await env.BusStop.SendWithTimeout<EchoRequest, EchoResponse>(
+        new EchoRequest(worker.BusStopAddress, "hello"));
+    if (result.TimeoutElapsed)
+        throw new TimeoutException("No echo response.");
+
+    Console.WriteLine(result.Value.Text);
 }
-catch (Exception e)
+finally
 {
-	envServer.Logger.LogException(e);
+    registration.Unregister();
+    env.CancelSource.Cancel();
+}
+
+[Serializable]
+public sealed class EchoRequest(IAddress destination, string text) : IRequestMessage
+{
+    public IAddress Destination { get; } = destination;
+    public IAddress Source { get; set; } = null!;
+    public long RequestId { get; set; }
+    public string Text { get; } = text;
+}
+
+[Serializable]
+public sealed class EchoResponse(EchoRequest request) : IResponseMessage
+{
+    public IAddress Destination { get; } = request.Source;
+    public IAddress Source { get; set; } = null!;
+    public long RequestId { get; set; } = request.RequestId;
+    public string Text { get; } = request.Text;
 }
 ```
 
+`MessageBus` passes object references in-process without copying or serializing them. Receivers should not mutate received messages. `BusProxy` represents a remote bus. If the default setup is not suitable, construct `MessageBus` with your own dependencies.
 
+### Send Messages
 
+Send through an `IBusStop` to have it set the source address. `Post` sets `Source` for any `IAddressedMessage` but does not wait for a reply. Enqueuing directly through `Bus.SendPort` does not set the source address.
 
+| Method | Behavior |
+| --- | --- |
+| `Send<TRequest, TResponse>` | Sends a request and waits for a matching reply without a timeout of its own. |
+| `SendWithTimeout<TRequest, TResponse>` | Sends once. Uses the bus stop's timeout (20 seconds by default locally) or an explicit `timeoutMs`. |
+| `SendWithTimeoutAndRetry<TRequest, TResponse>` | Can resend a request after a timeout within the configured time budget. The receiver must be able to handle retries. |
 
+The `Send` methods set `RequestId` and `Source` on the request. The reply must target that source address and carry the same `RequestId`. When using the timeout variants, check `TimeoutElapsed` before reading `Value`.
 
+In an in-process queue, messages with lower `IPrioMessage.Priority` values are dequeued first. Messages without `IPrioMessage` use priority 200.
 
+### Receive Messages
 
+#### 1. Register a message handler
 
+`On<TMessage>().Do(...)` registers an asynchronous handler, as in the local example. Use `FilteredBy(...)` to narrow the selection. By default, the handler receives matching addressed messages sent to its own `BusStopAddress`. `IncludingMessagesToOtherBusStops()` also subscribes to matching messages addressed to other bus stops. `Do` returns a registration you can remove with `Unregister()`.
 
+#### 2. Await
+
+`WaitOnMessageToMe<TMessage>` waits for a matching message addressed to the local bus stop. If your own `Post` triggers the reply, register the wait before sending. Replace the `SendWithTimeout` call in the local example with:
+
+```csharp
+var request = new EchoRequest(worker.BusStopAddress, "hello") { RequestId = 1 };
+var pending = env.BusStop.WaitOnMessageToMe<EchoResponse>(
+    timeoutMs: 2_000, filter: response => response.RequestId == request.RequestId);
+env.BusStop.Post(request);
+var result = await pending;
+```
+
+### WaitForIdle()
+
+On a local `MessageBus`, `await busStop.WaitForIdle()` waits until the number of tracked handler tasks is below the configured threshold (`LocalBusEnvironment`: 5). This is not a concurrency limit or a guarantee that the queue is empty or that all handlers have completed. Do not call it from a handler on the same bus.
+
+### Creating a global bus
+
+`ServerStandardEnvironment` and `ClientStandardEnvironment` connect local buses over HTTP. Put the `EchoRequest` and `EchoResponse` types above in a shared assembly that uses `TUtils2.Messages.Common` and is referenced by both programs. Network message types need `[Serializable]` and must not implement `ISerializable`. Pass the same `rootAssemblies` on both sides: the shared assembly for your message types and `Core` for the internal protocol messages.
+
+#### Server
+
+```csharp
+using System;
+using System.Threading.Tasks;
+using TUtils.Common.Logging;
+using TUtils.Common.Logging.Common;
+using TUtils.Messages.Core;
+
+new object().InitializeConsoleLogging(LogSeverityEnum.INFO);
+
+var env = new ServerStandardEnvironment(
+    timeoutForLongPollingRequest: 20_000,
+    rootAssemblies: [typeof(EchoRequest).Assembly, typeof(SimpleHttpServer).Assembly]);
+using var httpServer = new SimpleHttpServer(env.NetServer, env.CancellationToken, listenPort: 8097);
+env.BusStop.On<EchoRequest>().Do((request, _) =>
+{
+    env.BusStop.Post(new EchoResponse(request));
+    return Task.CompletedTask;
+});
+
+if (!await httpServer.StartAndWait(TimeSpan.FromSeconds(10)))
+    throw new TimeoutException("HTTP server did not start.");
+
+Console.WriteLine($"Server BusStop address: {env.BusStop.BusStopAddress}");
+await httpServer.WaitForTermination();
+```
+
+`SimpleHttpServer` defaults to a 10 MiB request-body limit and 100 concurrently processed requests. The listener first tries to bind to all interfaces, which can require a URL reservation or appropriate permissions on Windows. The example uses HTTP without TLS or authentication. Do not expose it directly on an untrusted network.
+
+#### Client-PC
+
+Pass the bus stop address printed by the server as a single command-line argument. Quote the address if it contains spaces. This address is distinct from the HTTP URL. If the server is on another machine, replace `localhost` with its hostname.
+
+```csharp
+using System;
+using TUtils.Common.Logging;
+using TUtils.Common.Logging.Common;
+using TUtils.Messages.Core;
+using TUtils.Messages.Core.Common;
+
+if (args.Length != 1)
+    throw new ArgumentException("Pass the server BusStop address as one argument.");
+
+new object().InitializeConsoleLogging(LogSeverityEnum.INFO);
+
+var serverAddress = new Address(args[0]);
+using var env = new ClientStandardEnvironment(
+    clientUri: Guid.NewGuid().ToString("N"),
+    additionalConfiguration: null,
+    diconnectedRetryIntervallTimeMs: 30_000,
+    rootAssemblies: [typeof(EchoRequest).Assembly, typeof(SimpleHttpServer).Assembly]);
+
+try
+{
+    await env.ConnectToServer(new Uri("http://localhost:8097"));
+    var result = await env.BusStop.SendWithTimeoutAndRetry<EchoRequest, EchoResponse>(
+        new EchoRequest(serverAddress, "hello over HTTP"));
+    if (result.TimeoutElapsed)
+        throw new TimeoutException("No echo response.");
+
+    Console.WriteLine(result.Value.Text);
+}
+finally
+{
+    env.CancelSource.Cancel();
+}
+```
+
+### State machines
+
+The abstract classes `MessageStateMachineBase` and `MessageSignalBase` in `TUtils.Messages.Core.StateMachine.Common` connect messages to the state machine in `TUtils2.Common`. `Trigger(message)` uses `CreateSignalFromMessage` to create a signal and passes it to the state machine. The application can call `Trigger` from its bus stop handler.

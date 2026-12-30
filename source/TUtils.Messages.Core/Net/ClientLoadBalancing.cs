@@ -328,7 +328,7 @@ namespace TUtils.Messages.Core.Net
 						var count = _waitingTasksStep1.Count;
 						if (count == 0)
 						{
-							waitingForTaskInserted = _taskInsertedInPump1.RegisterForEvent();
+							waitingForTaskInserted = _taskInsertedInPump1.WaitAsync();
 						}
 						else
 						{
@@ -357,7 +357,7 @@ namespace TUtils.Messages.Core.Net
 				{
 					if (_waitingTasksStep2.Count == 0)
 					{
-						waitingForTaskInserted = _taskInsertedInPump2.RegisterForEvent();
+						waitingForTaskInserted = _taskInsertedInPump2.WaitAsync();
 					}
 					else
 					{

@@ -301,7 +301,7 @@ namespace TUtils.Messages.Core
 			{
 				if (_runningTasks.Count < _maxCountRunningTasks)
 					return;
-				waitForIdle = _evIsIdle.RegisterForEvent();
+				waitForIdle = _evIsIdle.WaitAsync();
 			}
 
 			await waitForIdle;

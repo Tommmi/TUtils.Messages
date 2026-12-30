@@ -1,15 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>TUtils.Messages.Common</AssemblyName>
+    <PackageId>TUtils2.Messages.Common</PackageId>
     <RootNamespace>TUtils.Messages.Common</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="TUtils2.Common" Version="0.0.24" />
+    <PackageReference Include="TUtils2.Common" Version="0.0.48" />
   </ItemGroup>
 
 </Project>

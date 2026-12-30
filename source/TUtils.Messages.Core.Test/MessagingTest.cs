@@ -204,10 +204,10 @@ namespace TUtils.Messages.Core.Test
 			AsyncEvent evClient2FoundMsgA = new AsyncEvent(env.CancellationToken);
 			AsyncEvent evClient2FoundMsgB = new AsyncEvent(env.CancellationToken);
 
-			var taskClient1FoundMsgA = evClient1FoundMsgA.RegisterForEvent();
-			var taskClient1FoundMsgB = evClient1FoundMsgB.RegisterForEvent();
-			var taskClient2FoundMsgA = evClient2FoundMsgA.RegisterForEvent();
-			var taskClient2FoundMsgB = evClient2FoundMsgB.RegisterForEvent();
+			var taskClient1FoundMsgA = evClient1FoundMsgA.WaitAsync();
+			var taskClient1FoundMsgB = evClient1FoundMsgB.WaitAsync();
+			var taskClient2FoundMsgA = evClient2FoundMsgA.WaitAsync();
+			var taskClient2FoundMsgB = evClient2FoundMsgB.WaitAsync();
 
 			env.BusStop1
 				.On<HelloBroadcastMessage>()
@@ -272,7 +272,7 @@ namespace TUtils.Messages.Core.Test
 			});
 
 			// start wait for message
-			var waitingForReceived = messageReceived.RegisterForEvent();
+			var waitingForReceived = messageReceived.WaitAsync();
 
 			// send message
 			await env.Bus.SendPort.Enqueue(new MyPrioMessage());

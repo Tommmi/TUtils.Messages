@@ -1,8 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>TUtils.Messages.Core</AssemblyName>
+    <PackageId>TUtils2.Messages.Core</PackageId>
+    <Description>Asynchronous .NET messaging with in-process queues and HTTP transport.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <RootNamespace>TUtils.Messages.Core</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
@@ -26,9 +29,11 @@
         <DebugType>portable</DebugType>
     </PropertyGroup>
   <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
       <PackageReference Include="Microsoft.SourceLink.GitHub" Version="*" PrivateAssets="All" />
     <PackageReference Include="NetSerializer" Version="4.1.2" />
-    <PackageReference Include="TUtils2.Messages.Common" Version="0.0.13" />
+    <PackageReference Include="TUtils2.Common" Version="0.0.48" />
+    <PackageReference Include="TUtils2.Messages.Common" Version="0.0.17" />
   </ItemGroup>
 
 </Project>

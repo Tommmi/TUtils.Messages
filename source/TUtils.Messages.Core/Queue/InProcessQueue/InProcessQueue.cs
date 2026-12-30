@@ -124,7 +124,7 @@ namespace TUtils.Messages.Core.Queue.InProcessQueue
 						return msg;
 					}
 
-					waitForInsertion = _messageInsertedEv.RegisterForEvent();
+					waitForInsertion = _messageInsertedEv.WaitAsync();
 				}
 
 				await waitForInsertion;
@@ -147,7 +147,7 @@ namespace TUtils.Messages.Core.Queue.InProcessQueue
 						return new TimeoutResult<object>(msg,false);
 					}
 
-					waitForInsertion = _messageInsertedEv.RegisterForEvent();
+					waitForInsertion = _messageInsertedEv.WaitAsync();
 				}
 
 				var timedout = Task.Delay(timeoutMs);

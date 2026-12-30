@@ -3,17 +3,14 @@
 ## Build/Test Commands
 - **Build**: `msbuild source\TUtils.Messages.sln` or `dotnet build source\TUtils.Messages.sln`
 - **Run all tests**: `dotnet test source\TUtils.Messages.sln`
-- **Single test**: `dotnet test source\TUtils.Messages.sln --filter TestMethodName`
-- **Build configuration**: Debug/Release, targets .NET 8.0
-
-## Known Issues
-- **CryptoQueueTest.TestCryptoQueue2**: Disabled due to .NET 8.0 incompatibility with TUtils.Common RSA implementation. The external TUtils.Common library uses RSACryptoServiceProvider which is incompatible with .NET 8.0's RSABCrypt implementation.
+- **Single test**: `dotnet test source\TUtils.Messages.sln --filter "FullyQualifiedName~TestMethodName"`
+- **Build configuration**: Debug/Release, targets .NET 10.0
 
 ## Architecture
 - **Messaging framework** based on .NET Task library with message buses, queues, and bridges
 - **3 main projects**: TUtils.Messages.Common (interfaces), TUtils.Messages.Core (implementation), TUtils.Messages.Core.Test (MSTest)
 - **Key components**: MessageBus, BusStop, Queue adapters, NetClient/NetServer, Bridge, Address system
-- **External dependencies**: TUtils.Common, NetSerializer, NSubstitute (tests), Log4Net
+- **External dependencies**: TUtils2.Common (including logging), NetSerializer, MSTest and NSubstitute (tests)
 - **Communication**: HTTP-based networking, in-process queues, cryptographic queue adapters
 
 ## Code Style
